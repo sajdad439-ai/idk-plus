@@ -1,0 +1,47 @@
+workflows:
+  ios-app:
+    name: idk plus — iOS
+    max_build_duration: 60
+    instance_type: mac_mini_m1
+    environment:
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.idkplus.store
+      vars:
+        XCODE_PROJECT: idkPlus.xcodeproj
+        XCODE_SCHEME: idkPlus
+      xcode: latest
+      cocoapods: default
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Set up code signing
+        script: xcode-project use-profiles
+
+      - name: Inject URL scheme into Info.plist
+        script: |
+          PLIST=$(find "$CM_BUILD_DIR" -name "Info.plist" -path "*/idkPlus/*" | head -n 1)
+          if [ -n "$PLIST" ] && [ -f "$PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$PLIST" 2>/dev/null || {
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.idkplus.store" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string idkstore" "$PLIST"
+            }
+          fi
+
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa --project "$CM_BUILD_DIR/$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      email:
+        recipients:
+          - your@email.com
+        notify: { success: true, failure: true }
